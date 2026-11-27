@@ -1,0 +1,63 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --primary:       #0f6b4f;
+  --primary-light: #14a97f;
+  --primary-dark:  #094d38;
+  --bg:            #f0f4f2;
+  --sidebar-bg:    #2c3e50;
+  --white:         #ffffff;
+  --text-primary:  #1a2e1f;
+  --text-secondary:#5a7060;
+  --text-muted:    #8fa897;
+  --border:        #d4e2d8;
+  --shadow:        0 2px 12px rgba(15,107,79,.08);
+  --red:           #c0392b;
+  --amber:         #e67e22;
+  --blue:          #2980b9;
+  --green:         #27ae60;
+  --radius:        10px;
+}
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  background: var(--bg);
+  color: var(--text-primary);
+  min-height: 100vh;
+}
+
+::-webkit-scrollbar       { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #c8d9ce; border-radius: 3px; }
+
+/* Efecto de difuminación (Glassmorphism) para cargas */
+.glass-loader-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(8px); /* Este es el efecto borroso / difuminado */
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: inherit;
+  transition: all 0.3s ease-in-out;
+}
+
+.glass-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid rgba(0, 0, 0, 0.1);
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin-bottom: 8px;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}

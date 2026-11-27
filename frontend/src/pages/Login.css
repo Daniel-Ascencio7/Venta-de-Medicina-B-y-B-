@@ -1,0 +1,10 @@
+.login-screen { min-height:100vh; background:linear-gradient(135deg,#0f2419,#0f6b4f 55%,#14a97f); display:flex; align-items:center; justify-content:center; }
+.login-card { background:rgba(255,255,255,.97); border-radius:18px; padding:46px 42px; width:380px; max-width:95vw; box-shadow:0 24px 60px rgba(0,0,0,.28); position:relative; }
+.login-card::before { content:''; position:absolute; top:0; left:0; right:0; height:4px; background:linear-gradient(90deg,var(--primary),var(--primary-light)); border-radius:18px 18px 0 0; }
+.login-logo { width:60px; height:60px; background:linear-gradient(135deg,var(--primary),var(--primary-light)); border-radius:50%; display:flex; align-items:center; justify-content:center; margin:0 auto 16px; font-size:26px; color:#fff; }
+.login-title { text-align:center; font-size:21px; font-weight:700; color:var(--primary-dark); margin:0 0 4px; }
+.login-subtitle { text-align:center; font-size:13px; color:var(--text-secondary); margin:0 0 28px; }
+.login-btn { width:100%; padding:12px; background:linear-gradient(135deg,var(--primary),var(--primary-light)); color:#fff; border:none; border-radius:8px; font-family:inherit; font-size:15px; font-weight:600; cursor:pointer; margin-top:8px; transition:opacity .15s; }
+.login-btn:hover:not(:disabled) { opacity:.9; }
+.login-btn:disabled { opacity:.6; cursor:not-allowed; }
+.login-hint { text-align:center; font-size:11.5px; color:var(--text-muted); margin-top:16px; }
