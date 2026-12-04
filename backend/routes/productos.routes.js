@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { Op } = require('sequelize');
-const { sequelize, Producto, Proveedor, Lote } = require('../models');
+const { sequelize, Producto, Proveedor, Lote, Kardex } = require('../models');
 const { requireAuth, requireAdmin } = require('../middleware/auth.middleware');
 const { logAudit } = require('../middleware/audit.middleware');
 
@@ -191,6 +191,73 @@ router.post('/:id/lotes', requireAdmin, async (req, res) => {
       ],
     });
     return res.status(201).json({ success: true, data: actualizado });
+  } catch (error) {
+    await t.rollback();
+    return res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/productos/:id/lotes/:loteId/retirar — retirar únicamente un lote vencido
+router.post('/:id/lotes/:loteId/retirar', requireAdmin, async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const producto = await Producto.findByPk(req.params.id, { transaction: t });
+    if (!producto) {
+      await t.rollback();
+      return res.status(404).json({ success: false, error: 'Producto no encontrado' });
+    }
+
+    const lote = await Lote.findOne({
+      where: { id: req.params.loteId, producto_id: producto.id },
+      transaction: t,
+    });
+    if (!lote) {
+      await t.rollback();
+      return res.status(404).json({ success: false, error: 'Lote no encontrado para este producto' });
+    }
+
+    const cantidadRetirada = Math.max(0, Number(lote.cantidad_actual || 0));
+    const stockAnterior = Number(producto.stock_actual || 0);
+
+    await lote.update(
+      { cantidad_actual: 0, estado: 'vencido' },
+      { transaction: t }
+    );
+
+    await sincronizarProductoDesdeLotes(producto.id, t);
+
+    const productoRefrescado = await Producto.findByPk(producto.id, { transaction: t });
+    const stockNuevo = Number(productoRefrescado.stock_actual || 0);
+
+    await Kardex.create(
+      {
+        producto_id: producto.id,
+        lote_id: lote.id,
+        usuario_id: req.session?.userId || req.usuario?.id || null,
+        tipo_movimiento: 'ajuste',
+        cantidad: cantidadRetirada,
+        stock_anterior: stockAnterior,
+        stock_nuevo: stockNuevo,
+        referencia: `LOTE-${lote.codigo_lote}`,
+        observacion: `Retiro de lote vencido ${lote.codigo_lote} (vence ${lote.fecha_vencimiento})`,
+      },
+      { transaction: t }
+    );
+
+    await t.commit();
+    await logAudit(
+      req,
+      'Lote retirado por vencimiento',
+      `${producto.nombre_comercial} — Lote ${lote.codigo_lote} (${cantidadRetirada} uds retiradas; stock ${stockAnterior}→${stockNuevo})`
+    );
+
+    const completo = await Producto.findByPk(producto.id, {
+      include: [
+        { model: Proveedor, as: 'proveedor', attributes: ['id', 'nombre'] },
+        { model: Lote, as: 'lotes', separate: true, order: [['fecha_vencimiento', 'ASC']] },
+      ],
+    });
+    return res.json({ success: true, data: completo });
   } catch (error) {
     await t.rollback();
     return res.status(400).json({ success: false, error: error.message });

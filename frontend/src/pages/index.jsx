@@ -9,58 +9,138 @@ import '@styles/Pages.css';
 
 // ── VENCIMIENTOS ─────────────────────────────────────────────
 export function Vencimientos() {
-  const [productos, setProductos] = useState([]);
-  const [search,    setSearch]    = useState('');
-  const [loading,   setLoading]   = useState(true);
+  const [productos, setProductos]       = useState([]);
+  const [search, setSearch]             = useState('');
+  const [loading, setLoading]           = useState(true);
+  const [retirandoKey, setRetirandoKey] = useState(null);
 
   useEffect(() => {
-    productosService.getAll().then(d => { setProductos(d); setLoading(false); }).catch(() => setLoading(false));
+    productosService.getAll()
+      .then(d => { setProductos(d); setLoading(false); })
+      .catch(() => setLoading(false));
   }, []);
 
-  const diasParaVencer = (f) => Math.ceil((new Date(f) - new Date()) / (1000*60*60*24));
+  const diasParaVencer = (f) => Math.ceil((new Date(`${String(f).slice(0, 10)}T00:00:00`) - new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00`)) / (1000 * 60 * 60 * 24));
+
+  const retirarLoteVencido = async (item) => {
+    const key = `${item.producto_id}-${item.lote_id}`;
+    if (!window.confirm(`¿Retirar el lote "${item.codigo_lote}" de "${item.nombre_comercial}" (vencido el ${item.fecha_vencimiento}, ${item.cantidad_actual} uds)? Los demás lotes no se tocarán.`)) return;
+    setRetirandoKey(key);
+    try {
+      const actualizado = await productosService.retirarLote(item.producto_id, item.lote_id);
+      setProductos(prev => prev.map(p => p.id === actualizado.id ? actualizado : p));
+    } catch (e) {
+      alert(e.message || 'No se pudo retirar el lote vencido');
+    } finally {
+      setRetirandoKey(null);
+    }
+  };
 
   const datos = useMemo(() => {
-    return productos
-      .filter(p => p.fecha_vencimiento)
-      .map(p => ({ ...p, dias: diasParaVencer(p.fecha_vencimiento) }))
+    const filas = [];
+    productos.forEach(p => {
+      const lotesConStock = (p.lotes || []).filter(l => l.fecha_vencimiento && Number(l.cantidad_actual) > 0 && l.estado !== 'vencido');
+      lotesConStock.forEach(l => {
+        filas.push({
+          rowKey: `${p.id}-${l.id}`,
+          producto_id: p.id,
+          lote_id: l.id,
+          codigo_lote: l.codigo_lote,
+          nombre_comercial: p.nombre_comercial,
+          presentacion: p.presentacion,
+          fecha_vencimiento: l.fecha_vencimiento,
+          cantidad_actual: Number(l.cantidad_actual),
+          dias: diasParaVencer(l.fecha_vencimiento),
+        });
+      });
+    });
+
+    return filas
       .sort((a, b) => a.dias - b.dias)
-      .filter(p => {
+      .filter(item => {
         const t = search.toLowerCase();
-        return !t || p.nombre_comercial?.toLowerCase().includes(t);
+        return !t
+          || item.nombre_comercial?.toLowerCase().includes(t)
+          || item.codigo_lote?.toLowerCase().includes(t);
       });
   }, [productos, search]);
 
-  const criticos  = datos.filter(p => p.dias >= 0 && p.dias <= 30).length;
-  const atencion  = datos.filter(p => p.dias > 30 && p.dias <= 60).length;
-  const vencidos  = datos.filter(p => p.dias < 0).length;
+  const criticos = datos.filter(p => p.dias >= 0 && p.dias <= 30).length;
+  const atencion = datos.filter(p => p.dias > 30 && p.dias <= 60).length;
+  const vencidos = datos.filter(p => p.dias < 0).length;
 
   const columns = [
-    { key: 'nombre_comercial', label: 'Producto', render: r => <><strong>{r.nombre_comercial}</strong><br/><small style={{color:'var(--text-muted)'}}>{r.presentacion}</small></> },
+    {
+      key: 'nombre_comercial',
+      label: 'Producto / Lote',
+      render: r => (
+        <>
+          <strong>{r.nombre_comercial}</strong>
+          <br />
+          <small style={{ color: 'var(--text-muted)' }}>
+            Lote: <strong>{r.codigo_lote}</strong>{r.presentacion ? ` · ${r.presentacion}` : ''}
+          </small>
+        </>
+      ),
+    },
     { key: 'fecha_vencimiento', label: 'Vence' },
-    { key: 'dias', label: 'Días restantes', align:'center', render: r => {
-      const cls = r.dias < 0 ? 'badge-gray' : r.dias <= 30 ? 'badge-red' : r.dias <= 60 ? 'badge-amber' : 'badge-green';
-      const label = r.dias < 0 ? 'Vencido' : r.dias === 0 ? 'Hoy' : `${r.dias} días`;
-      return <span className={`badge ${cls}`}>{label}</span>;
-    }},
-    { key: 'stock_actual', label: 'Stock', align:'center' },
-    { key: 'accion', label: 'Acción', render: r => (
-      <span className={`badge ${r.dias < 0 ? 'badge-red' : r.dias <= 60 ? 'badge-amber' : 'badge-green'}`}>
-        {r.dias < 0 ? ' Retirar' : r.dias <= 60 ? ' Atención' : ' OK'}
-      </span>
-    )},
+    {
+      key: 'dias',
+      label: 'Días restantes',
+      align: 'center',
+      render: r => {
+        const cls = r.dias < 0 ? 'badge-gray' : r.dias <= 30 ? 'badge-red' : r.dias <= 60 ? 'badge-amber' : 'badge-green';
+        const label = r.dias < 0 ? 'Vencido' : r.dias === 0 ? 'Hoy' : `${r.dias} días`;
+        return <span className={`badge ${cls}`}>{label}</span>;
+      },
+    },
+    { key: 'cantidad_actual', label: 'Stock lote', align: 'center' },
+    {
+      key: 'accion',
+      label: 'Acción',
+      render: r => {
+        if (r.dias < 0) {
+          const ocupada = retirandoKey === r.rowKey;
+          return (
+            <button
+              type="button"
+              className="badge badge-red"
+              style={{ border: 'none', cursor: ocupada ? 'not-allowed' : 'pointer' }}
+              disabled={ocupada}
+              onClick={() => retirarLoteVencido(r)}
+            >
+              {ocupada ? 'Retirando...' : 'Retirar'}
+            </button>
+          );
+        }
+        return (
+          <span className={`badge ${r.dias <= 60 ? 'badge-amber' : 'badge-green'}`}>
+            {r.dias <= 60 ? ' Atención' : ' OK'}
+          </span>
+        );
+      },
+    },
   ];
 
   return (
     <div className="page-container">
       <div className="page-header"><div><h1>Alertas de Vencimiento</h1></div></div>
-      {vencidos > 0  && <div className="alert alert-error"> {vencidos} producto(s) VENCIDO(S) — retirar inmediatamente.</div>}
-      {criticos > 0  && <div className="alert alert-warning"> {criticos} producto(s) vencen en menos de 30 días.</div>}
+      {vencidos > 0 && <div className="alert alert-error"> {vencidos} lote(s) VENCIDO(S) — retirar inmediatamente.</div>}
+      {criticos > 0 && <div className="alert alert-warning"> {criticos} lote(s) vencen en menos de 30 días.</div>}
       <div className="stats-row">
-        <div className="stat-chip"><strong style={{color:'var(--red)'}}>{vencidos}</strong><span>vencidos</span></div>
-        <div className="stat-chip"><strong style={{color:'var(--red)'}}>{criticos}</strong><span>críticos (&lt;30d)</span></div>
-        <div className="stat-chip"><strong style={{color:'var(--amber)'}}>{atencion}</strong><span>atención (&lt;60d)</span></div>
+        <div className="stat-chip"><strong style={{ color: 'var(--red)' }}>{vencidos}</strong><span>vencidos</span></div>
+        <div className="stat-chip"><strong style={{ color: 'var(--red)' }}>{criticos}</strong><span>críticos (&lt;30d)</span></div>
+        <div className="stat-chip"><strong style={{ color: 'var(--amber)' }}>{atencion}</strong><span>atención (&lt;60d)</span></div>
       </div>
-      <DataTable title=" Control de vencimientos" columns={columns} data={datos} loading={loading} searchValue={search} onSearchChange={setSearch} emptyMessage="Sin productos con fecha de vencimiento"/>
+      <DataTable
+        title=" Control de vencimientos"
+        columns={columns}
+        data={datos}
+        loading={loading}
+        searchValue={search}
+        onSearchChange={setSearch}
+        emptyMessage="Sin lotes con fecha de vencimiento"
+      />
     </div>
   );
 }

@@ -36,6 +36,10 @@ export const productosService = {
     try { const r = await api.post(`/productos/${productoId}/lotes`, data); return r.data.data; }
     catch (e) { throw handleError(e); }
   },
+  async retirarLote(productoId, loteId) {
+    try { const r = await api.post(`/productos/${productoId}/lotes/${loteId}/retirar`); return r.data.data; }
+    catch (e) { throw handleError(e); }
+  },
 };
 
 // ── VENTAS ────────────────────────────────────────────────
