@@ -8,7 +8,7 @@
 
 ### Frontend
 | Herramienta | Versión | Para qué |
-|---|---|---|
+|---|---|---|s
 | Vite 7 | bundler | Build y dev server con HMR y proxy `/api` |
 | React 19 | librería UI | Componentes, hooks (useState, useEffect, useMemo, useCallback) |
 | React Router DOM v7 | enrutamiento | SPA con rutas protegidas por permisos |
@@ -144,3 +144,7 @@ CREATE DATABASE farmacia_la_salud CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_
 | RNF-S02 | Log de auditoría de operaciones críticas | Auditoría |
 | RNF-D02 | Modo local sin pérdida de datos (MySQL local) | Arquitectura |
 | RNF-D03 | Respaldo en la nube (AWS S3 — extensión futura) | — |
+
+
+
+> **Nota sobre la base de datos:** El script SQL incluido crea y utiliza el esquema `farmacia_la_salud` (nombre inicial con el que arrancó el proyecto). Al configurar el archivo `.env` del `backend`, asegúrate de establecer `DB_NAME=farmacia_la_salud` junto con tus credenciales locales de MySQL para que la conexión funcione sin cambios adicionales.s

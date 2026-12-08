@@ -56,7 +56,6 @@ export default function Dashboard() {
         <div className="page-header">
           <div>
             <h1>Dashboard</h1>
-            <p>Vista ejecutiva — Farmacia La Salud, Sonsonate</p>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>

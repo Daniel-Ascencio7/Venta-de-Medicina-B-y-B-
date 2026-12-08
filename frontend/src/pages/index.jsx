@@ -217,45 +217,148 @@ export function Proveedores() {
 }
 
 // ── REPORTES ──────────────────────────────────────────────────
+const PERIODO_CONFIG = {
+  dia: {
+    key: 'dia',
+    label: 'Día',
+    botonPdf: 'Exportar PDF del día',
+    tituloPdf: 'Reporte de Ventas del Día',
+    archivoPrefijo: 'reporte-ventas-dia',
+  },
+  semana: {
+    key: 'semana',
+    label: 'Semana',
+    botonPdf: 'Exportar PDF de la semana',
+    tituloPdf: 'Reporte de Ventas de la Semana',
+    archivoPrefijo: 'reporte-ventas-semana',
+  },
+  mes: {
+    key: 'mes',
+    label: 'Mes',
+    botonPdf: 'Exportar PDF del mes',
+    tituloPdf: 'Reporte de Ventas del Mes',
+    archivoPrefijo: 'reporte-ventas-mes',
+  },
+  anio: {
+    key: 'anio',
+    label: 'Año',
+    botonPdf: 'Exportar PDF del año',
+    tituloPdf: 'Reporte de Ventas del Año',
+    archivoPrefijo: 'reporte-ventas-anio',
+  },
+};
+
+function obtenerRangoPeriodo(periodo, fechaBase = new Date()) {
+  const base = new Date(fechaBase.getFullYear(), fechaBase.getMonth(), fechaBase.getDate());
+  let inicio = new Date(base);
+  let fin = new Date(base);
+
+  if (periodo === 'semana') {
+    const diaSemana = base.getDay(); // 0 = domingo ... 6 = sábado
+    const diffLunes = diaSemana === 0 ? -6 : 1 - diaSemana;
+    inicio = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diffLunes);
+    fin = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + 6);
+  } else if (periodo === 'mes') {
+    inicio = new Date(base.getFullYear(), base.getMonth(), 1);
+    fin = new Date(base.getFullYear(), base.getMonth() + 1, 0);
+  } else if (periodo === 'anio') {
+    inicio = new Date(base.getFullYear(), 0, 1);
+    fin = new Date(base.getFullYear(), 11, 31);
+  }
+
+  const fmt = (d) => d.toLocaleDateString('sv-SE');
+  return {
+    desde: fmt(inicio),
+    hasta: fmt(fin),
+    inicioDate: new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate(), 0, 0, 0, 0),
+    finDate: new Date(fin.getFullYear(), fin.getMonth(), fin.getDate(), 23, 59, 59, 999),
+  };
+}
+
 export function Reportes() {
-  const [data,    setData]    = useState(null);
-  const [topProds,setTopProds]= useState([]);
-  const [loading, setLoading] = useState(true);
+  const [periodo, setPeriodo]   = useState('dia');
+  const [data, setData]         = useState(null);
+  const [topProds, setTopProds] = useState([]);
+  const [loading, setLoading]   = useState(true);
+
+  const rango = useMemo(() => obtenerRangoPeriodo(periodo), [periodo]);
+  const configActual = PERIODO_CONFIG[periodo] || PERIODO_CONFIG.dia;
 
   useEffect(() => {
+    let activo = true;
     (async () => {
-      const [r, t] = await Promise.allSettled([reportesService.getVentas(), reportesService.getProductosMasVendidos()]);
-      if (r.status==='fulfilled') setData(r.value);
-      if (t.status==='fulfilled') setTopProds(t.value);
+      setLoading(true);
+      const params = { desde: rango.desde, hasta: rango.hasta };
+      const [r, t] = await Promise.allSettled([
+        reportesService.getVentas(params),
+        reportesService.getProductosMasVendidos(params),
+      ]);
+      if (!activo) return;
+      if (r.status === 'fulfilled') setData(r.value);
+      if (t.status === 'fulfilled') setTopProds(t.value || []);
       setLoading(false);
     })();
-  }, []);
+    return () => { activo = false; };
+  }, [rango.desde, rango.hasta]);
 
-  const ventasPorDia = useMemo(() => {
-    if (!data?.data) return [];
-    const acc = {};
-    data.data.forEach(v => {
-      const d = v.fecha_hora?.slice(0,10) || '?';
-      acc[d] = (acc[d] || 0) + parseFloat(v.total);
-    });
-    return Object.entries(acc).sort().map(([d, t]) => ({ dia: d.slice(5), total: parseFloat(t.toFixed(2)) }));
-  }, [data]);
-
-  const exportarPdfDia = () => {
-    const hoyLocal = new Date().toLocaleDateString('sv-SE');
-    const ventasHoy = (data?.data || []).filter(v => {
+  const ventasFiltradas = useMemo(() => {
+    const lista = data?.data || [];
+    return lista.filter(v => {
       if (!v.fecha_hora) return false;
-      return new Date(v.fecha_hora).toLocaleDateString('sv-SE') === hoyLocal;
+      const dt = new Date(v.fecha_hora);
+      if (Number.isNaN(dt.getTime())) return false;
+      return dt >= rango.inicioDate && dt <= rango.finDate;
     });
+  }, [data, rango.inicioDate, rango.finDate]);
 
+  const resumenFiltrado = useMemo(() => {
+    const totalGeneral = ventasFiltradas.reduce((s, v) => s + parseFloat(v.total || 0), 0);
+    const efectivo = ventasFiltradas
+      .filter(v => v.metodo_pago === 'efectivo')
+      .reduce((s, v) => s + parseFloat(v.total || 0), 0);
+    const tarjeta = ventasFiltradas
+      .filter(v => v.metodo_pago === 'tarjeta')
+      .reduce((s, v) => s + parseFloat(v.total || 0), 0);
+    return {
+      totalGeneral,
+      efectivo,
+      tarjeta,
+      cantidad: ventasFiltradas.length,
+    };
+  }, [ventasFiltradas]);
+
+  const serieGrafica = useMemo(() => {
+    const acc = {};
+    ventasFiltradas.forEach(v => {
+      if (!v.fecha_hora) return;
+      const dt = new Date(v.fecha_hora);
+      if (Number.isNaN(dt.getTime())) return;
+      const clave = periodo === 'anio'
+        ? `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`
+        : dt.toLocaleDateString('sv-SE');
+      acc[clave] = (acc[clave] || 0) + parseFloat(v.total || 0);
+    });
+    return Object.entries(acc)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([clave, total]) => ({
+        etiqueta: periodo === 'anio' ? clave.slice(2) : clave.slice(5),
+        total: parseFloat(total.toFixed(2)),
+      }));
+  }, [ventasFiltradas, periodo]);
+
+  const exportarPdfPeriodo = () => {
     const doc = new jsPDF();
-    const totalHoy = ventasHoy.reduce((sum, v) => sum + parseFloat(v.total || 0), 0);
+    const rangoTexto = rango.desde === rango.hasta ? rango.desde : `${rango.desde} al ${rango.hasta}`;
 
     doc.setFontSize(16);
-    doc.text('Reporte de Ventas del Día', 14, 20);
+    doc.text(configActual.tituloPdf, 14, 20);
 
-    doc.setFontSize(11);
-    doc.text(`Fecha: ${hoyLocal}   |   Total del día: $${totalHoy.toFixed(2)}   |   Ventas: ${ventasHoy.length}`, 14, 28);
+    doc.setFontSize(10.5);
+    doc.text(
+      `Período: ${configActual.label} (${rangoTexto}) | Total: $${resumenFiltrado.totalGeneral.toFixed(2)} | Ventas: ${resumenFiltrado.cantidad}`,
+      14,
+      28
+    );
 
     let y = 40;
     doc.setFontSize(9.5);
@@ -270,10 +373,10 @@ export function Reportes() {
     doc.setFont(undefined, 'normal');
     y += 8;
 
-    if (!ventasHoy.length) {
-      doc.text(`No hay ventas registradas en la fecha ${hoyLocal}.`, 14, y);
+    if (!ventasFiltradas.length) {
+      doc.text(`No hay ventas registradas en el rango ${rangoTexto}.`, 14, y);
     } else {
-      ventasHoy.forEach(v => {
+      ventasFiltradas.forEach(v => {
         if (y > 275) {
           doc.addPage();
           y = 20;
@@ -297,51 +400,97 @@ export function Reportes() {
       });
     }
 
-    doc.save(`reporte-ventas-${hoyLocal}.pdf`);
+    doc.save(`${configActual.archivoPrefijo}-${rango.hasta}.pdf`);
   };
 
   const columns = [
-    { key:'fecha_hora', label:'Fecha',   render: r => r.fecha_hora ? new Date(r.fecha_hora).toLocaleString('es-SV', { dateStyle: 'short', timeStyle: 'short' }) : '—' },
-    { key:'usuario',    label:'Cajero',  render: r => r.usuario?.nombre || r.usuario?.username || '—' },
-    { key:'cliente',    label:'Cliente', render: r => r.cliente?.nombre || '—' },
-    { key:'metodo_pago',label:'Método',  render: r => <span className={`badge ${r.metodo_pago==='tarjeta'?'badge-blue':'badge-green'}`}>{r.metodo_pago}</span> },
-    { key:'total',      label:'Total',   render: r => <strong>${parseFloat(r.total).toFixed(2)}</strong> },
-    { key:'estado',     label:'Estado',  render: r => <span className={`badge ${r.estado==='completada'?'badge-green':'badge-red'}`}>{r.estado}</span> },
+    { key: 'fecha_hora', label: 'Fecha', render: r => r.fecha_hora ? new Date(r.fecha_hora).toLocaleString('es-SV', { dateStyle: 'short', timeStyle: 'short' }) : '—' },
+    { key: 'usuario', label: 'Cajero', render: r => r.usuario?.nombre || r.usuario?.username || '—' },
+    { key: 'cliente', label: 'Cliente', render: r => r.cliente?.nombre || '—' },
+    { key: 'metodo_pago', label: 'Método', render: r => <span className={`badge ${r.metodo_pago === 'tarjeta' ? 'badge-blue' : 'badge-green'}`}>{r.metodo_pago}</span> },
+    { key: 'total', label: 'Total', render: r => <strong>${parseFloat(r.total).toFixed(2)}</strong> },
+    { key: 'estado', label: 'Estado', render: r => <span className={`badge ${r.estado === 'completada' ? 'badge-green' : 'badge-red'}`}>{r.estado}</span> },
   ];
 
   return (
     <div className="page-container">
-      <div className="page-header"><div><h1>Reportes</h1></div><button type="button" className="btn btn-primary" onClick={exportarPdfDia}>Exportar PDF del día</button></div>
-      {data?.resumen && (
-        <div className="metric-grid">
-          <div className="metric-card"><div><div className="metric-value">${data.resumen.totalGeneral?.toFixed(2)}</div><div className="metric-label">Total ventas</div></div></div>
-          <div className="metric-card"><div><div className="metric-value">${data.resumen.efectivo?.toFixed(2)}</div><div className="metric-label">En efectivo</div></div></div>
+      <div className="page-header" style={{ flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h1>Reportes</h1>
+          <small style={{ color: 'var(--text-muted)' }}>
+            Rango: {rango.desde === rango.hasta ? rango.desde : `${rango.desde} a ${rango.hasta}`}
+          </small>
         </div>
-      )}
-      <div className="grid2" style={{ marginBottom:16 }}>
-        <div className="card" style={{ padding:20 }}>
-          <strong style={{ fontSize:13, color:'var(--text-secondary)' }}> VENTAS POR DÍA ($)</strong>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'inline-flex', background: 'var(--bg)', padding: 4, borderRadius: 8, border: '1px solid var(--border)', gap: 4 }}>
+            {Object.values(PERIODO_CONFIG).map(item => {
+              const activo = periodo === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={`btn btn-sm ${activo ? 'btn-primary' : ''}`}
+                  style={!activo ? { background: 'transparent', border: 'none' } : undefined}
+                  onClick={() => setPeriodo(item.key)}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button type="button" className="btn btn-primary" onClick={exportarPdfPeriodo}>
+            {configActual.botonPdf}
+          </button>
+        </div>
+      </div>
+
+      <div className="metric-grid">
+        <div className="metric-card">
+          <div>
+            <div className="metric-value">${resumenFiltrado.totalGeneral.toFixed(2)}</div>
+            <div className="metric-label">Total ventas ({configActual.label.toLowerCase()})</div>
+          </div>
+        </div>
+        <div className="metric-card">
+          <div>
+            <div className="metric-value">${resumenFiltrado.efectivo.toFixed(2)}</div>
+            <div className="metric-label">En efectivo</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid2" style={{ marginBottom: 16 }}>
+        <div className="card" style={{ padding: 20 }}>
+          <strong style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            {periodo === 'anio' ? 'VENTAS POR MES ($)' : 'VENTAS POR DÍA ($)'}
+          </strong>
           <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={ventasPorDia} margin={{ top:10, right:10, bottom:0, left:0 }}>
-              <XAxis dataKey="dia" tick={{ fontSize:11 }}/>
-              <YAxis tick={{ fontSize:11 }}/>
-              <Tooltip formatter={v => `$${v}`}/>
-              <Bar dataKey="total" fill="var(--primary-light)" radius={[4,4,0,0]}/>
+            <BarChart data={serieGrafica} margin={{ top: 10, right: 10, bottom: 0, left: 0 }}>
+              <XAxis dataKey="etiqueta" tick={{ fontSize: 11 }} />
+              <YAxis tick={{ fontSize: 11 }} />
+              <Tooltip formatter={v => `$${v}`} />
+              <Bar dataKey="total" fill="var(--primary-light)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <div className="card" style={{ padding:20 }}>
-          <strong style={{ fontSize:13, color:'var(--text-secondary)', display:'block', marginBottom:12 }}> MÁS VENDIDOS</strong>
-          {topProds.slice(0,5).map((p, i) => (
-            <div key={i} style={{ display:'flex', alignItems:'center', gap:10, padding:'9px 0', borderBottom:'1px solid var(--border)' }}>
-              <span style={{ width:24, height:24, background:'var(--primary)', color:'#fff', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', fontSize:11, fontWeight:700, flexShrink:0 }}>{i+1}</span>
-              <span style={{ flex:1, fontSize:13 }}>{p.producto?.nombre_comercial || '—'}</span>
-              <span style={{ fontFamily:'monospace', fontWeight:700, color:'var(--primary)' }}>{p.total_vendido} uds</span>
+
+        <div className="card" style={{ padding: 20 }}>
+          <strong style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'block', marginBottom: 12 }}>
+            MÁS VENDIDOS
+          </strong>
+          {topProds.slice(0, 5).map((p, i) => (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', borderBottom: '1px solid var(--border)' }}>
+              <span style={{ width: 24, height: 24, background: 'var(--primary)', color: '#fff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, flexShrink: 0 }}>{i + 1}</span>
+              <span style={{ flex: 1, fontSize: 13 }}>{p.producto?.nombre_comercial || '—'}</span>
+              <span style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--primary)' }}>{p.total_vendido} uds</span>
             </div>
           ))}
         </div>
       </div>
-      <DataTable title=" Historial de ventas" columns={columns} data={data?.data || []} loading={loading}/>
+
+      <DataTable title="Historial de ventas" columns={columns} data={ventasFiltradas} loading={loading} />
     </div>
   );
 }

@@ -6,14 +6,14 @@ import autoTable from 'jspdf-autotable';
  * Mismo patrón que el utils/reportesPdf.js de Consultas Médicas
  */
 
-const EMPRESA = 'Farmacia La Salud';
+const EMPRESA = 'Venta de Medicina B y B';
 const DIRECCION = 'Sonsonate, El Salvador';
 const COLOR_HEADER = [15, 107, 79]; // var(--primary) en RGB
 
-function encabezado(doc, titulo) {
+function encabezado(doc, titulo, subtituloRango = '') {
   // Franja de color superior
   doc.setFillColor(...COLOR_HEADER);
-  doc.rect(0, 0, 210, 28, 'F');
+  doc.rect(0, 0, 210, subtituloRango ? 32 : 28, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(16);
@@ -28,6 +28,12 @@ function encabezado(doc, titulo) {
   doc.setFont('helvetica', 'bold');
   doc.text(titulo, 14, 25.5);
 
+  if (subtituloRango) {
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Período: ${subtituloRango}`, 14, 30.5);
+  }
+
   // Fecha de generación
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(9);
@@ -39,17 +45,28 @@ function encabezado(doc, titulo) {
 }
 
 // ── Reporte de ventas ─────────────────────────────────────────
-export function generarReporteVentas(ventas, resumen) {
+export function generarReporteVentas(ventas, resumen, opciones = {}) {
+  const { periodo = 'dia', rangoLabel = '' } = opciones;
+  const etiquetasPeriodo = {
+    dia: 'Del día',
+    semana: 'De la semana',
+    mes: 'Del mes',
+    anio: 'Del año',
+  };
+  const textoPeriodo = rangoLabel || etiquetasPeriodo[periodo] || 'General';
+
   const doc = new jsPDF();
-  encabezado(doc, 'REPORTE DE VENTAS');
+  encabezado(doc, 'REPORTE DE VENTAS', textoPeriodo);
+
+  const startResumenY = 39;
 
   // Resumen
   doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
-  doc.text('Resumen ejecutivo', 14, 36);
+  doc.text('Resumen ejecutivo', 14, startResumenY);
 
   autoTable(doc, {
-    startY: 40,
+    startY: startResumenY + 4,
     head: [['Total ventas', 'Transacciones', 'Efectivo', 'Tarjeta']],
     body: [[
       `$${(resumen?.totalGeneral || 0).toFixed(2)}`,
@@ -82,7 +99,7 @@ export function generarReporteVentas(ventas, resumen) {
     theme: 'striped',
   });
 
-  doc.save(`reporte_ventas_${new Date().toISOString().slice(0,10)}.pdf`);
+  doc.save(`reporte_ventas_${periodo}_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
 // ── Reporte de inventario ─────────────────────────────────────
